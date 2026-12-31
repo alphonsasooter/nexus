@@ -48,3 +48,11 @@ spec:
                 name: chat-service
                 port:
                   number: 8080
+          # Everything that is not /api/... goes to the web app.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
