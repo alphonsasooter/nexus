@@ -1,0 +1,40 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: nexus
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nexus-secrets
+                  key: POSTGRES_PASSWORD
+          command: ["sh", "-c"]
+          args:
+            - |
+              until pg_isready -h postgres -U nexus; do
+                echo "waiting for postgres..."
+                sleep 2
+              done
+              # Files are named 0001..0004, so the glob applies them in order.
+              for f in /migrations/*.sql; do
+                echo "applying $f"
+                psql -h postgres -U nexus -d nexus -v ON_ERROR_STOP=1 -f "$f" || exit 1
+              done
+              echo "all migrations applied"
+          volumeMounts:
+            - name: migrations
+              mountPath: /migrations
+      volumes:
+        - name: migrations
+          configMap:
+            name: nexus-migrations

@@ -1,0 +1,50 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nexus-ingress
+  namespace: nexus
+  annotations:
+    # Local LLM answers can take minutes on CPU; the default 60s would
+    # return a 504 before the answer is ready.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/auth
+            pathType: Prefix
+            backend:
+              service:
+                name: auth-service
+                port:
+                  number: 8080
+          - path: /api/orgs
+            pathType: Prefix
+            backend:
+              service:
+                name: orgs-service
+                port:
+                  number: 8080
+          - path: /api/tasks
+            pathType: Prefix
+            backend:
+              service:
+                name: tasks-service
+                port:
+                  number: 8080
+          - path: /api/rag
+            pathType: Prefix
+            backend:
+              service:
+                name: rag-service
+                port:
+                  number: 8080
+          - path: /api/chat
+            pathType: Prefix
+            backend:
+              service:
+                name: chat-service
+                port:
+                  number: 8080

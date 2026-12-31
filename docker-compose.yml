@@ -1,0 +1,157 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: nexus-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus_dev_pw
+      POSTGRES_DB: nexus
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    image: postgres:16-alpine
+    container_name: nexus-migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./services/auth/migrations:/migrations/auth:ro
+      - ./services/orgs/migrations:/migrations/orgs:ro
+      - ./services/tasks/migrations:/migrations/tasks:ro
+      - ./services/rag/migrations:/migrations/rag:ro
+    environment:
+      PGPASSWORD: nexus_dev_pw
+    entrypoint: >
+      sh -c "
+        echo 'Applying auth migrations...' &&
+        for f in /migrations/auth/*.sql; do psql -h postgres -U nexus -d nexus -f \"$$f\"; done &&
+        echo 'Applying orgs migrations...' &&
+        for f in /migrations/orgs/*.sql; do psql -h postgres -U nexus -d nexus -f \"$$f\"; done &&
+        echo 'Applying tasks migrations...' &&
+        for f in /migrations/tasks/*.sql; do psql -h postgres -U nexus -d nexus -f \"$$f\"; done &&
+        echo 'Applying rag migrations...' &&
+        for f in /migrations/rag/*.sql; do psql -h postgres -U nexus -d nexus -f \"$$f\"; done &&
+        echo 'All migrations applied.'
+      "
+    restart: "no"
+
+  auth-service:
+    build:
+      context: ./services/auth
+    container_name: nexus-auth
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      DATABASE_URL: postgres://nexus:nexus_dev_pw@postgres:5432/nexus?sslmode=disable
+      JWT_SECRET: change_me_dev_secret
+      JWT_ACCESS_TTL_MIN: "15"
+      JWT_REFRESH_TTL_HOURS: "168"
+      PORT: "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  orgs-service:
+    build:
+      context: ./services/orgs
+    container_name: nexus-orgs
+    restart: unless-stopped
+    ports:
+      - "8082:8080"
+    environment:
+      DATABASE_URL: postgres://nexus:nexus_dev_pw@postgres:5432/nexus?sslmode=disable
+      JWT_SECRET: change_me_dev_secret
+      PORT: "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  tasks-service:
+    build:
+      context: ./services/tasks
+    container_name: nexus-tasks
+    restart: unless-stopped
+    ports:
+      - "8083:8080"
+    environment:
+      DATABASE_URL: postgres://nexus:nexus_dev_pw@postgres:5432/nexus?sslmode=disable
+      JWT_SECRET: change_me_dev_secret
+      PORT: "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: nexus-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  rag-service:
+    build:
+      context: ./services/rag
+    container_name: nexus-rag
+    restart: unless-stopped
+    ports:
+      - "8084:8080"
+    environment:
+      DATABASE_URL: postgres://nexus:nexus_dev_pw@postgres:5432/nexus?sslmode=disable
+      JWT_SECRET: change_me_dev_secret
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: llama3.2:3b
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      ollama:
+        condition: service_started
+
+  chat-service:
+    build:
+      context: ./services/chat
+    container_name: nexus-chat
+    restart: unless-stopped
+    ports:
+      - "8085:8080"
+    environment:
+      DATABASE_URL: postgres://nexus:nexus_dev_pw@postgres:5432/nexus?sslmode=disable
+      JWT_SECRET: change_me_dev_secret
+      RAG_URL: http://rag-service:8080
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: llama3.2:3b
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rag-service:
+        condition: service_started
+      ollama:
+        condition: service_started
+
+volumes:
+  pgdata:
+  ollama_data:
+  hf_cache:
